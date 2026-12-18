@@ -1,27 +1,44 @@
-name: Build plugin
+name: Build release
 
 on:
   release:
-    types: [ created ]
+    types: [ published ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build
+        required: true
+        type: string
 
 permissions:
   contents: write
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
-          distribution: 'adopt'
+          java-version: '25'
+          distribution: 'temurin'
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Build with Gradle
-        run: ./gradlew buildPlugin
-      - name: Upload to github release
-        run: gh release upload ${{ github.ref_name }} ./build/distributions/*
+      - name: Test and build release
+        run: ./gradlew test buildPlugin buildCompilerJar verifyPlugin :rscm-gradle-plugin:validatePlugins
+      - name: Upload release assets
+        run: >
+          gh release upload --clobber -- "$RELEASE_TAG"
+          ./build/distributions/rscm-plugin-*.zip
+          ./build/distributions/rscm-compiler-*.jar
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
