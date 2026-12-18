@@ -2,6 +2,8 @@ package io.blurite.rscm.language
 
 import com.intellij.codeInsight.lookup.LookupElement
 import com.intellij.codeInsight.lookup.LookupElementBuilder
+import com.intellij.codeInsight.lookup.LookupElementPresentation
+import com.intellij.codeInsight.lookup.LookupElementRenderer
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.*
 import dev.openrune.language.AlterConstantProvider
@@ -66,9 +68,10 @@ class RSCMReference(
     }
 
     /**
-     * Completion variants are built from the raw mappings. A prefix can hold tens of thousands of keys, so
-     * turning each one into a PSI element just to show it in the lookup is the single most expensive thing
-     * completion used to do here.
+     * Completion variants are built from the raw mappings. A prefix can hold tens of thousands of keys, but
+     * only a handful are ever visible in the lookup popup at once, so the per-candidate work (source file
+     * lookups, icon/type text) is deferred to a [LookupElementRenderer] that the UI only invokes for the
+     * items it actually renders, instead of running it eagerly for every key up front.
      */
     override fun getVariants(): Array<Any?> {
         val project = element.project
@@ -79,21 +82,25 @@ class RSCMReference(
 
         for (candidate in keys) {
             if (candidate.isEmpty()) continue
-            val tomlSource = alterProvider.getTomlSourceFile(prefix, candidate)
-            val datSource = if (tomlSource == null) alterProvider.getDatSourceFile(prefix, candidate) else null
-            val icon = if (datSource != null) RSCMIcons.MAP else RSCMIcons.FILE
-            val typeText = when {
-                tomlSource != null -> tomlSource.fileName()
-                datSource != null -> datSource.first.fileName()
-                else -> "$prefix.${RSCMFileType.INSTANCE.defaultExtension}"
-            }
-
             variants.add(
                 LookupElementBuilder
                     .create(candidate)
-                    .withIcon(icon)
-                    .withTailText(" ${manager.getValue(prefix, candidate)}")
-                    .withTypeText(typeText),
+                    .withRenderer(object : LookupElementRenderer<LookupElement>() {
+                        override fun renderElement(element: LookupElement, presentation: LookupElementPresentation) {
+                            val tomlSource = alterProvider.getTomlSourceFile(prefix, candidate)
+                            val datSource = if (tomlSource == null) alterProvider.getDatSourceFile(prefix, candidate) else null
+                            val typeText = when {
+                                tomlSource != null -> tomlSource.fileName()
+                                datSource != null -> datSource.first.fileName()
+                                else -> "$prefix.${RSCMFileType.INSTANCE.defaultExtension}"
+                            }
+
+                            presentation.itemText = candidate
+                            presentation.icon = if (datSource != null) RSCMIcons.MAP else RSCMIcons.FILE
+                            presentation.typeText = typeText
+                            presentation.setTailText(" ${manager.getValue(prefix, candidate)}", true)
+                        }
+                    }),
             )
         }
         return variants.toTypedArray()

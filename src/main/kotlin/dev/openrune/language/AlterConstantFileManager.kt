@@ -42,6 +42,10 @@ class AlterConstantFileManager(private val project: Project) {
 
         if (psiFile != null) {
             synchronized(tempFiles) {
+                // Prefixes the user has stopped touching get GC'd, but their cleared SoftReference wrapper
+                // and map entry linger until something else writes to the map. Sweep them out here so the
+                // map doesn't grow unbounded over a long session with many distinct prefixes.
+                tempFiles.entries.removeIf { it.value.get() == null }
                 tempFiles[prefix] = SoftReference(psiFile)
             }
         }
