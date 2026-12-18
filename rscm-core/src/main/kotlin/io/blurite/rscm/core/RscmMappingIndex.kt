@@ -27,19 +27,37 @@ class RscmMappingIndex private constructor(
         reference.key in keysByPrefix.getOrElse(reference.prefix) { emptySet() }
 
     companion object {
+        /**
+         * Loads `.rscm` files plus OpenRune's `.dat`/`gamevals.toml` gameval formats from [directory], so
+         * compile-time validation recognizes the same keys the IDE plugin does, not just plain `.rscm` files.
+         */
         fun load(directory: Path): RscmMappingIndex {
             if (!Files.isDirectory(directory)) {
                 throw RscmMappingException("RSCM mappings directory does not exist or is not a directory: '$directory'")
             }
 
-            val mappings = linkedMapOf<String, Set<String>>()
+            val mappings = linkedMapOf<String, MutableSet<String>>()
+            fun merge(source: Map<String, Set<String>>) {
+                for ((prefix, keys) in source) {
+                    mappings.getOrPut(prefix) { linkedSetOf() }.addAll(keys)
+                }
+            }
+
             try {
                 Files.list(directory).use { paths ->
                     paths
-                        .filter { Files.isRegularFile(it) && it.extension.equals("rscm", ignoreCase = true) }
+                        .filter { Files.isRegularFile(it) }
                         .sorted()
-                        .forEach { file -> mappings[file.nameWithoutExtension] = RscmMappingParser.parse(file) }
+                        .forEach { file ->
+                            when {
+                                file.extension.equals("rscm", ignoreCase = true) ->
+                                    mappings.getOrPut(file.nameWithoutExtension) { linkedSetOf() }.addAll(RscmMappingParser.parse(file))
+                                file.extension.equals("dat", ignoreCase = true) ->
+                                    merge(RscmGamevalDatParser.parse(file))
+                            }
+                        }
                 }
+                merge(RscmGamevalTomlParser.parseDirectory(directory))
             } catch (exception: RscmMappingException) {
                 throw exception
             } catch (exception: Exception) {

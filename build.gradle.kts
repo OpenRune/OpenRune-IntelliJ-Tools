@@ -32,6 +32,8 @@ val rscmCompilerBundle by configurations.creating {
 }
 
 dependencies {
+    implementation(project(":rscm-core"))
+
     rscmCompilerBundle(project(":rscm-annotations"))
     rscmCompilerBundle(project(":rscm-kotlin-compiler"))
     rscmCompilerBundle(project(":rscm-java-compiler"))
